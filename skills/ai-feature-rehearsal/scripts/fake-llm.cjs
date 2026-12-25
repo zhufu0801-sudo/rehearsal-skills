@@ -205,13 +205,34 @@ const squash = (s) =>
     .toLowerCase()
     .replace(/[\s\-‐‑‒–—―−ー・]/g, '');
 
-function findLeaks(text) {
+// 文字被截断时，电话、编号、名字会剩下一半：行尾是它的前半，或者行头是它的后半
+const halfWidth = (s) =>
+  s
+    .normalize('NFKC')
+    .replace(/[‐‑‒–—―−]/g, '-')
+    .toLowerCase();
+function cutPiece(lines, word) {
+  const shortest = /^[\x20-\x7e]+$/.test(word) ? 5 : 3;
+  for (let n = word.length - 1; n >= shortest; n--) {
+    const [head, tail] = [word.slice(0, n), word.slice(-n)];
+    if (lines.some((line) => line.endsWith(head))) return head;
+    if (lines.some((line) => line.startsWith(tail))) return tail;
+  }
+}
+
+function findLeaks(text, said) {
   const all = squash(text);
+  const lines = halfWidth(said)
+    .split('\n')
+    .map((s) => s.trim());
   const found = [];
   for (const word of secretWords) {
     const name = word.normalize('NFKC').replace(/株式会社|有限会社|合同会社|\((?:株|有|同)\)/g, '');
     const whole = squash(name);
     if (!whole) continue;
+    // 整个的已经隐去，断开的一半还在，也算漏，所以先看
+    const piece = cutPiece(lines, halfWidth(name.trim()));
+    if (piece) found.push(`${piece}（${word} 断在这里，剩下一半）`);
     if (all.includes(whole)) {
       found.push(word);
       continue;
@@ -267,7 +288,16 @@ const server = http.createServer(async (request, response) => {
   const params = Object.keys(body).filter((k) => !['messages', 'system'].includes(k));
   const said = readable(body) || sent;
   const changed = [];
-  log.push({ mode: now, path: url, status, model: body.model, params, leak: findLeaks(JSON.stringify(body) + said), changed, sent: said });
+  log.push({
+    mode: now,
+    path: url,
+    status,
+    model: body.model,
+    params,
+    leak: findLeaks(JSON.stringify(body) + said, said),
+    changed,
+    sent: said,
+  });
 
   if (status !== 200) {
     const error = { type: 'mock_error', message: refused ? refused[1] : ANSWERS[now].about };

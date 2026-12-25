@@ -1,6 +1,6 @@
 ---
 name: cover-all-angles
-description: Use before handing over any list, plan, set of topics, options or finished work, and when the user says 考虑全面一点、还有别的吗、你怎么没加、之前说过, or asks what they are missing (找漏洞、盲点、抜け漏れチェック、blind spots). Collects what was already said, then looks for what nobody thought of.
+description: Use before handing over a list, plan, set of topics or options, or a large piece of finished work (not for small fixes or quick answers), and when the user says 考虑全面一点、还有别的吗、你怎么没加、之前说过, or asks what they are missing (找漏洞、盲点、抜け漏れチェック、blind spots). Collects what was already said, then looks for what nobody thought of.
 license: MIT
 ---
 

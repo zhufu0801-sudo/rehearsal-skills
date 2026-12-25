@@ -1,6 +1,6 @@
 ---
 name: ai-feature-rehearsal
-description: Use when building, changing or demoing a feature that calls an LLM (AI 问答、AI 读取、AI 摘要、接 Claude／DeepSeek／OpenAI), also when there is no API key here, or when asked whether its answers can be trusted (AI 答得准不准、AI機能のテスト). A fake AI tests the program for free, then relation checks test the real answers.
+description: Use when building, changing or demoing a feature that calls an LLM (AI 问答、AI 读取、AI 摘要、接 Claude／DeepSeek／OpenAI), also when there is no API key here, or when asked whether its answers can be trusted (AI 答得准不准、AI機能のテスト). A fake AI tests the program for free, then relation checks test the real answers. An API guide such as claude-api covers writing the call; load this one too once the feature is to be tested or shown.
 license: MIT
 ---
 

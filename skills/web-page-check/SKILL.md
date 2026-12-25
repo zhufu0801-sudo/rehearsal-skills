@@ -1,6 +1,6 @@
 ---
 name: web-page-check
-description: Use before publishing or handing over a web page or web app, or when asked why a page looks wrong on a phone, is slow, hard to use, or shares badly (上线前检查、手机显示不对、网页太慢、公開前チェック). One command checks layout, text, keyboard, contrast, speed and sharing.
+description: Use before publishing or handing over a web page or web app, or when asked why a page looks wrong on a phone, loads slowly, or shares badly (上线前检查、手机显示不对、网页太慢、公開前チェック). One command checks layout, text, keyboard, contrast, speed and sharing. To find out whether people can work with it (好不好用), use role-tryout.
 license: MIT
 ---
 

@@ -1,0 +1,186 @@
+/* 滚动大片。都写在 .film 里面，接进别的网页不影响其他部分。
+   外层不要有 overflow: hidden，不然画面不会停住；要防横向滚动用 overflow-x: clip。 */
+.film {
+  position: relative;
+  height: calc(var(--screens, 6) * 100vh);
+  background: var(--film-bg, #000);
+  color: #fff;
+}
+.film * {
+  box-sizing: border-box;
+}
+.film-stage {
+  --gap: 0px;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  height: 100lvh;
+  overflow: hidden;
+}
+/* 手机地址栏收起时画面不跳，底部的字不被挡住 */
+@supports (height: 1svh) {
+  .film-stage {
+    --gap: calc(100lvh - 100svh);
+  }
+}
+.film canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.film-marks,
+.film-text {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* 文字 */
+.film-cap {
+  position: absolute;
+  left: clamp(20px, 6vw, 104px);
+  bottom: calc(var(--gap) + clamp(48px, 11svh, 130px));
+  max-width: min(620px, calc(100% - 40px));
+  text-shadow: 0 1px 24px rgba(0, 0, 0, 0.65);
+  word-break: auto-phrase;
+}
+/* 只在字的后面压暗一点，画面亮的地方也看得清 */
+.film-cap::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: -70px -120px -90px -160px;
+  background: radial-gradient(closest-side, var(--film-bg, #000), transparent);
+  opacity: 0.6;
+}
+.film-cap.top {
+  top: clamp(84px, 16svh, 180px);
+  bottom: auto;
+}
+.film-cap.right {
+  left: auto;
+  right: clamp(20px, 6vw, 104px);
+}
+.film-cap a,
+.film-cap button {
+  pointer-events: auto;
+}
+.film-cap h1,
+.film-cap h2 {
+  margin: 0;
+  font-weight: 500;
+  line-height: 1.25;
+  text-wrap: balance;
+}
+.film-cap h1 {
+  font-size: clamp(34px, 5vw, 80px);
+}
+.film-cap h2 {
+  font-size: clamp(26px, 3.2vw, 50px);
+}
+.film-cap p {
+  margin: 0.8em 0 0;
+  font-size: clamp(15px, 1.2vw, 19px);
+  line-height: 1.75;
+}
+
+/* 标注：一个点、一条线、名称 */
+.film-mark {
+  position: absolute;
+  transform: translate(14px, -50%);
+  padding-left: 26px;
+  font-size: clamp(13px, 1vw, 16px);
+  white-space: nowrap;
+  text-shadow: 0 1px 8px #000;
+}
+.film-mark::before {
+  content: '';
+  position: absolute;
+  left: -14px;
+  top: 50%;
+  width: 34px;
+  height: 1px;
+  background: currentColor;
+  opacity: 0.75;
+}
+.film-mark::after {
+  content: '';
+  position: absolute;
+  left: -17px;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  margin-top: -3px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.film-mark.left {
+  transform: translate(calc(-100% - 14px), -50%);
+  padding: 0 26px 0 0;
+}
+.film-mark.left::before {
+  left: auto;
+  right: -14px;
+}
+.film-mark.left::after {
+  left: auto;
+  right: -17px;
+}
+.film-mark.up,
+.film-mark.down {
+  padding: 0;
+  text-align: center;
+  transform: translate(-50%, calc(-100% - 36px));
+}
+.film-mark.down {
+  transform: translate(-50%, 36px);
+}
+.film-mark.up::before,
+.film-mark.down::before {
+  left: 50%;
+  top: auto;
+  bottom: -34px;
+  width: 1px;
+  height: 28px;
+}
+.film-mark.down::before {
+  bottom: auto;
+  top: -34px;
+}
+.film-mark.up::after,
+.film-mark.down::after {
+  left: 50%;
+  margin: 0 0 0 -2.5px;
+  top: auto;
+  bottom: -37px;
+}
+.film-mark.down::after {
+  bottom: auto;
+  top: -37px;
+}
+.film-mark b {
+  display: block;
+  font-weight: 500;
+}
+.film-mark small {
+  display: block;
+  font-size: 0.86em;
+  opacity: 0.85;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 最下面的下载进度 */
+.film-load {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 100%;
+  height: 2px;
+  background: currentColor;
+  opacity: 0.7;
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+  transition: opacity 0.8s;
+}

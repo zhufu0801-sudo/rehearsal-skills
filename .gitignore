@@ -1,0 +1,8 @@
+node_modules/
+__pycache__/
+.ruff_cache/
+.DS_Store
+Thumbs.db
+# 工具跑出来的结果
+tryout/
+film-check/

@@ -9,7 +9,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { execFileSync } = require('child_process');
+const { need } = require('./libs.cjs');
 
 const [folder, output] = process.argv.slice(2);
 if (!folder || !output || !fs.existsSync(path.join(folder, 'page.js'))) {
@@ -17,25 +17,7 @@ if (!folder || !output || !fs.existsSync(path.join(folder, 'page.js'))) {
   process.exit(2);
 }
 const root = path.resolve(folder);
-const cache = path.join(os.homedir(), '.cache', 'scroll-film-page');
-const THREE = '0.169.0'; // 和 index.html 里写的同一版
 const TYPES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', svg: 'image/svg+xml', woff2: 'font/woff2' };
-
-function tools() {
-  const modules = path.join(cache, 'node_modules');
-  const have = (name) => fs.existsSync(path.join(modules, name, 'package.json'));
-  if (!have('three') || !have('esbuild') || require(path.join(modules, 'three', 'package.json')).version !== THREE) {
-    console.log('下载 three 和 esbuild……');
-    fs.mkdirSync(cache, { recursive: true });
-    fs.writeFileSync(path.join(cache, 'package.json'), '{"private":true}');
-    execFileSync('npm', ['i', '--no-audit', '--no-fund', '--silent', `three@${THREE}`, 'esbuild'], {
-      cwd: cache,
-      stdio: ['ignore', 'ignore', 'inherit'],
-      shell: process.platform === 'win32',
-    });
-  }
-  return { esbuild: require(path.join(modules, 'esbuild')), modules };
-}
 
 const dataUrl = (file) => {
   const type = TYPES[path.extname(file).slice(1).toLowerCase()] || 'application/octet-stream';
@@ -47,7 +29,8 @@ const here = (name) => {
 };
 
 async function main() {
-  const { esbuild, modules } = tools();
+  const modules = need('three', 'esbuild');
+  const esbuild = require(path.join(modules, 'esbuild'));
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'bundle-'));
   try {
     // 先问 config.js 用的是哪个模型

@@ -102,6 +102,13 @@ const RULES = [
   ],
   [/^-- (.+)/, (m) => block(`<p class="cut">${escape(m[1])}</p>`)],
   [
+    /^- □\s*(.+)/,
+    (m) => {
+      openList('ul', 'todo');
+      html += `<li><label><input type="checkbox"><span>${ruby(m[1])}</span></label></li>`;
+    },
+  ],
+  [
     /^- (.+)/,
     (m) => {
       openList('ul', 'plain');
@@ -170,6 +177,9 @@ li:first-child { border-top: 0 }
 .no { width: 25px; height: 25px; border-radius: 50%; background: #10272c; color: #fff; font: 700 .85rem/25px sans-serif;
   text-align: center; margin-top: 12px }
 .did li:before { content: ""; width: 18px; height: 18px; border: 2px solid var(--soft); border-radius: 4px; margin-top: 13px }
+.todo label { display: grid; grid-template-columns: 34px 1fr; align-items: start; cursor: pointer }
+.todo input { width: 20px; height: 20px; margin: 4px 0 0; accent-color: var(--accent) }
+.todo input:checked + span { color: var(--soft) }
 .tag { font-size: .82rem; font-weight: 700; color: var(--accent); margin-top: 12px }
 .Q .ja { font-weight: 700; color: var(--accent) }
 .X .tag, .X .ja { color: var(--bad) }
@@ -206,6 +216,17 @@ function practice() {
     section.onclick = (e) => {
       if (!e.target.closest('button')) e.target.closest('.ja')?.classList.toggle('on');
     };
+  }
+  // 打过的勾下次打开还在
+  const boxes = [...document.querySelectorAll('.todo input')];
+  const key = `todo ${document.title}`;
+  try {
+    const done = new Set(JSON.parse(localStorage.getItem(key) || '[]'));
+    boxes.forEach((box) => (box.checked = done.has(box.nextSibling.textContent)));
+    const save = () => localStorage.setItem(key, JSON.stringify(boxes.filter((b) => b.checked).map((b) => b.nextSibling.textContent)));
+    boxes.forEach((box) => (box.onchange = save));
+  } catch {
+    // 不让存的浏览器，勾只留到关掉为止
   }
   addEventListener('beforeprint', () => document.querySelectorAll('details').forEach((d) => (d.open = true)));
 

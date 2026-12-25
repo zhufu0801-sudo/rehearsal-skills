@@ -1,6 +1,7 @@
 // 来自 open-3d-skills 的 exploded-view/assets/explode.js（MIT，© 2026 exploraX，许可全文见 LICENSE-open-3d-skills.txt）。
-// 改过四处：Exploder 多了 overlap（前后两批叠多少）；Labels 能指定标注排在哪边（item.side）；
-// Xray 可以慢慢变透明，不露出里面乱掉的面；Picker 在触屏上只认点一下，拖动之后松手不算点。
+// 改过四处：Exploder 多了 overlap（前后两批叠多少）；Labels 能指定标注排在哪边（item.side）、哪个高度（item.at），
+// 并按零件排的斜向决定标注往上叠还是往下叠，线少穿过别的零件；Xray 可以慢慢变透明，不露出里面乱掉的面；
+// Picker 在触屏上只认点一下，拖动之后松手不算点。
 //
 // Exploded views for any three.js assembly: staged explode, x-ray, section cut, pinned labels
 // with leader lines, and hover/click picking.
@@ -90,6 +91,12 @@ export class Labels {
     return item;
   }
 
+  // > 0 when the outer anchors of a column lie lower on screen than the inner ones
+  lean(col, left) {
+    const x = col.reduce((sum, it) => sum + it.sx, 0) / col.length, y = col.reduce((sum, it) => sum + it.sy, 0) / col.length;
+    return col.reduce((sum, it) => sum + (it.sx - x) * (it.sy - y), 0) * (left ? -1 : 1);
+  }
+
   update() {
     const r = this.canvas.getBoundingClientRect();
     const mid = r.width / 2;
@@ -109,12 +116,23 @@ export class Labels {
     }
     // two columns; within each, keep the anchors' vertical order and push apart overlaps
     for (const left of [true, false]) {
-      const col = shown.filter((it) => (it.side ? it.side === "left" : it.sx < mid) === left).sort((a, b) => a.sy - b.sy);
-      let y = this.margin;
-      for (const it of col) { it.ly = Math.max(it.sy - it.h / 2, y); y = it.ly + it.h + this.gap; }
-      const over = y - this.gap - (r.height - this.margin);
-      if (over > 0) for (const it of col) it.ly -= over;   // shift the column up if it runs off
-      for (const it of col) {
+      const all = shown.filter((it) => (it.side ? it.side === "left" : it.sx < mid) === left).sort((a, b) => a.sy - b.sy);
+      const col = all.filter((it) => it.at === undefined);
+      for (const it of all) if (it.at !== undefined) it.ly = it.at * r.height - it.h / 2;
+      // outer parts sitting lower than inner ones: stack the labels upwards, so the lines come in above them
+      const lean = this.lean(col, left);
+      if (lean > 0) {
+        let floor = r.height - this.margin;
+        for (const it of [...col].reverse()) { it.ly = Math.min(it.sy - it.h / 2, floor - it.h); floor = it.ly - this.gap; }
+        const over = this.margin - (floor + this.gap);
+        if (over > 0) for (const it of col) it.ly += over;
+      } else {
+        let y = this.margin;
+        for (const it of col) { it.ly = Math.max(it.sy - it.h / 2, y); y = it.ly + it.h + this.gap; }
+        const over = y - this.gap - (r.height - this.margin);
+        if (over > 0) for (const it of col) it.ly -= over;   // shift the column up if it runs off
+      }
+      for (const it of all) {
         const x = left ? this.margin : r.width - this.margin - it.w;
         it.el.style.transform = `translate(${x}px, ${it.ly}px)`;
         it.el.style.textAlign = left ? "left" : "right";

@@ -7,6 +7,7 @@
 //   --again            走完不清数据再走一遍，看能不能连着演示两次
 //   --offline          真的挡住外面的网站，看断网时缺什么
 //
+// 后三种的结果放在输出文件夹里各自的小文件夹，不盖掉完整的那份。
 // 步骤文件写要开哪些程序、每一步点什么、该看到什么，写法见 assets/example/steps.cjs。
 // 程序的数据放临时文件夹，走完就删；只关自己开的程序。有一步不对，退出码是 1。
 'use strict';
@@ -15,6 +16,7 @@ const net = require('net');
 const os = require('os');
 const path = require('path');
 const { spawn, spawnSync } = require('child_process');
+const { pathToFileURL } = require('url');
 const { launch } = require('./browser.cjs');
 
 const args = process.argv.slice(2);
@@ -29,18 +31,19 @@ const flag = (name) => {
 const day = option('day');
 const hour = option('at', '10:00');
 const [short, again, offline] = ['short', 'again', 'offline'].map(flag);
-const [stepsFile, out] = args;
-if (!stepsFile || !out || (day && !/^\d{4}-\d\d-\d\d$/.test(day))) {
+const [stepsFile, folder] = args;
+if (!stepsFile || !folder || (day && !/^\d{4}-\d\d-\d\d$/.test(day))) {
   console.error(
     fs
       .readFileSync(__filename, 'utf8')
       .split('\n')
-      .slice(0, 8)
+      .slice(0, 10)
       .join('\n')
       .replace(/^\/\/ ?/gm, ''),
   );
   process.exit(2);
 }
+const out = path.join(folder, [short && 'short', again && 'again', offline && 'offline'].filter(Boolean).join('-'));
 const plan = require(path.resolve(stepsFile));
 const planFolder = path.dirname(path.resolve(stepsFile));
 const lang = plan.lang || 'ja-JP';
@@ -82,12 +85,21 @@ const freePort = () =>
     });
   });
 
+// 网址，或者和步骤文件放在一起的网页文件，例如 index.html?lang=ja
+function toUrl(text) {
+  if (/^[a-z][a-z0-9+.-]+:/i.test(text)) return text;
+  const [, file, rest] = text.match(/^([^?#]*)(.*)$/);
+  const full = path.resolve(planFolder, file);
+  if (!fs.existsSync(full)) throw new Error(`找不到网页文件 ${full}`);
+  return pathToFileURL(full).href + rest;
+}
+
 async function startApps(run, offset) {
   const apps = {};
   for (const [name, app] of Object.entries(plan.apps)) {
     apps[name] = { port: await freePort(), tmp: path.join(temp, `${run}-${name}`) };
     fs.mkdirSync(apps[name].tmp, { recursive: true });
-    apps[name].url = String(app.url).replaceAll('{port}', apps[name].port);
+    apps[name].url = toUrl(String(app.url).replaceAll('{port}', apps[name].port));
   }
   for (const [name, app] of Object.entries(plan.apps)) {
     if (!app.start) continue; // 已经开着的，或者公开的网站
@@ -147,44 +159,91 @@ function stopApps() {
 
 // ---- 走一遍 ----
 
-// 画面上看得见的字，含打开的对话框和提示，不含下拉里没选的选项
+// 画面上看得见的字，含打开的对话框和提示。下拉里没选的选项、透明的和缩到没有的字不算
 const readPage = (page) =>
   page.evaluate(() => {
+    const unseen = (e) => {
+      const style = getComputedStyle(e);
+      const { width, height } = e.getBoundingClientRect();
+      return +style.opacity < 0.1 || (style.overflow !== 'visible' && Math.min(width, height) <= 2);
+    };
+    const read = (root) => {
+      if (!root.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return '';
+      const copy = root.cloneNode(true);
+      const real = [root, ...root.querySelectorAll('*')];
+      for (const [i, e] of [copy, ...copy.querySelectorAll('*')].entries()) {
+        if (real[i].matches(':popover-open')) e.removeAttribute('popover');
+        if (e.matches('option, script, style, svg, noscript') || unseen(real[i])) e.remove();
+      }
+      copy.style.position = 'fixed';
+      document.body.append(copy);
+      const text = copy.innerText;
+      copy.remove();
+      return text;
+    };
     const main = document.querySelector('main') || document.body;
-    const copy = main.cloneNode(true);
-    for (const e of copy.querySelectorAll('option, script, style, svg, noscript')) e.remove();
-    copy.style.position = 'fixed';
-    document.body.append(copy);
-    const parts = [copy.innerText];
-    copy.remove();
     const boxes = 'dialog[open], [role=dialog], [role=alertdialog], [role=alert], [role=status], [popover]:popover-open';
-    for (const box of document.querySelectorAll(boxes)) if (!main.contains(box) && box.checkVisibility()) parts.push(box.innerText);
-    return parts.join('\n');
+    const others = [...document.querySelectorAll(boxes)].filter((box) => !main.contains(box));
+    return [main, ...others].map(read).join('\n');
   });
 
-// 给步骤用的几个动作
-function helpers(apps, app) {
+// 给步骤用的几个动作。要点的东西在画面外时记下来：上台的人得先滚动
+function helpers(apps, app, scroll) {
   const { page, url } = app;
+  // 弹窗开着时先在弹窗里找，后面同名的按钮点不到
+  const find = async (make) => {
+    const dialog = page.locator('dialog[open]:visible, [role=dialog]:visible, [role=alertdialog]:visible').last();
+    return ((await dialog.count()) && (await make(dialog).count()) ? make(dialog) : make(page)).first();
+  };
+  const hidden = (target) =>
+    target.evaluate(
+      (e) =>
+        new Promise((done) => {
+          new IntersectionObserver(([{ intersectionRect: seen, boundingClientRect: all }], watch) => {
+            watch.disconnect();
+            const enough = seen.height >= Math.min(all.height, innerHeight) / 2 && seen.width >= Math.min(all.width, innerWidth) / 2;
+            done(enough ? '' : all.top < 0 ? '往上滚' : all.left > innerWidth ? '往右滚' : '往下滚');
+          }).observe(e);
+        }),
+    );
+  const act = async (text, make, run) => {
+    const target = await find(make);
+    await target.waitFor().catch(() => {
+      throw new Error(`画面上没有「${text}」`);
+    });
+    const way = await hidden(target);
+    if (way) scroll.push([text, way]);
+    await run(target);
+  };
+  const field = (label) => (where) => where.getByLabel(label).or(where.getByPlaceholder(label));
   const tools = {
     page,
     url,
     wait,
     click: (text) =>
-      page
-        .getByRole('button', { name: text })
-        .or(page.getByRole('link', { name: text }))
-        .or(page.getByText(text, { exact: true }))
-        .first()
-        .click(),
-    fill: (label, value) => page.getByLabel(label).or(page.getByPlaceholder(label)).first().fill(value),
-    choose: (label, option) => page.getByLabel(label).first().selectOption({ label: option }),
+      act(
+        text,
+        (where) =>
+          where
+            .getByRole('button', { name: text })
+            .or(where.getByRole('link', { name: text }))
+            .or(where.getByText(text, { exact: true })),
+        (target) => target.click(),
+      ),
+    fill: (label, value) => act(label, field(label), (target) => target.fill(value)),
+    choose: (label, option) =>
+      act(
+        label,
+        (where) => where.getByLabel(label),
+        (target) => target.selectOption({ label: option }),
+      ),
     async show(text) {
       await page.getByText(text).first().waitFor();
       await wait(300); // 画面可能还在重画
-      await page
-        .getByText(text)
-        .first()
-        .evaluate((e) => e.scrollIntoView({ block: 'center' }));
+      const target = page.getByText(text).first();
+      const way = await hidden(target);
+      if (way) scroll.push([text, way]);
+      await target.evaluate((e) => e.scrollIntoView({ block: 'center' }));
     },
     // 点会开新标签页的链接。写了另一个程序的名字，那个程序以后的步骤就在新开的页里走
     async openTab(text, name) {
@@ -207,7 +266,7 @@ async function walk(run, offset, keep) {
   try {
     const size = plan.size || { width: 1440, height: 810 };
     const context = await browser.newContext({ viewport: size, deviceScaleFactor: keep ? 2 : 1, locale: lang, timezoneId: zone });
-    context.setDefaultTimeout(8000);
+    context.setDefaultTimeout(15000);
     await context.addInitScript(clockCode(offset));
     const errors = [];
     const outside = new Set();
@@ -237,7 +296,8 @@ async function walk(run, offset, keep) {
     if (again) {
       await openAll();
       const second = await takeSteps(`${run}·第二遍`, apps, errors, false);
-      walked.again = second.filter((r) => r.bad.length).map((r) => r.no);
+      const fine = new Set(walked.results.filter((r) => !r.bad.length).map((r) => r.no));
+      walked.again = second.filter((r) => r.bad.length && fine.has(r.no)).map((r) => r.no);
     }
     if (outside.size)
       console.log(
@@ -255,8 +315,8 @@ async function takeSteps(run, apps, errors, keep) {
   for (const [i, step] of plan.steps.entries()) {
     if (short && step.skip) continue;
     const app = apps[step.app || Object.keys(apps)[0]];
-    const tools = helpers(apps, app);
-    const result = { no: i + 1, step, bad: [], text: '' };
+    const result = { no: i + 1, step, bad: [], text: '', scroll: [] };
+    const tools = helpers(apps, app, result.scroll);
     let page = app.page;
     errors.length = 0;
     await page.bringToFront();
@@ -264,11 +324,17 @@ async function takeSteps(run, apps, errors, keep) {
       const other = await step.do(tools);
       if (other?.screenshot) page = other; // do 交回别的页面时，看的就是那一页
       await wait(step.wait ?? 700);
-      result.text = await readPage(page);
-      for (const word of step.see || []) if (!matches(result.text, word)) result.bad.push(`没看到「${word}」`);
-      for (const word of step.gone || []) if (matches(result.text, word)) result.bad.push(`不该还在：「${word}」`);
+      for (const until = Date.now() + (step.within ?? 8000); ; await wait(300)) {
+        result.text = await readPage(page);
+        result.bad = [
+          ...(step.see || []).filter((word) => !matches(result.text, word)).map((word) => `没看到「${word}」`),
+          ...(step.gone || []).filter((word) => matches(result.text, word)).map((word) => `不该还在：「${word}」`),
+        ];
+        if (!result.bad.length || Date.now() > until) break;
+      }
     } catch (e) {
-      result.bad.push(e.message.split('\n')[0]);
+      const covered = /intercepts pointer events/.test(e.message);
+      result.bad.push(covered ? '要点的东西被盖在上面的弹窗挡住了：先关掉弹窗，或者点弹窗里的那个' : e.message.split('\n')[0]);
       result.text = await readPage(page).catch(() => '');
     }
     if (keep) {
@@ -284,6 +350,7 @@ async function takeSteps(run, apps, errors, keep) {
     results.push(result);
     console.log(`${run} ${result.bad.length ? '✗' : '✓'} ${result.no} ${step.title}`);
     for (const line of result.bad) console.log(`      ${line}`);
+    for (const [text, way] of result.scroll) console.log(`      · 「${text}」在画面外，上台时要先${way}`);
   }
   return results;
 }
@@ -293,7 +360,8 @@ async function readOthers(apps) {
   const pages = [];
   for (const [name, paths] of Object.entries(plan.pages || {}))
     for (const where of paths) {
-      await apps[name].page.goto(new URL(where, apps[name].url).href);
+      const base = apps[name].url;
+      await apps[name].page.goto(new URL(base.startsWith('file:') ? where.replace(/^\//, '') : where, base).href);
       await wait(900);
       pages.push({ name: `没走到的 ${name} ${where}`, text: await readPage(apps[name].page) });
     }
@@ -395,14 +463,20 @@ function draft(results) {
     `# 时间表（${total}）`,
     ...rows.map((r) => `- ${r}`),
   ];
-  for (const { no, step } of results) {
+  for (const { no, step, scroll } of results) {
     const sentences = (step.say || '').match(/[^。！？!?]+[。！？!?]?/g) || ['＿＿'];
     parts.push(`# ${no} ${step.title} {hide}`, `-- 点：${step.action || '＿＿（写清点哪里）'}`);
     parts.push(...sentences.map((s, i) => `${i + 1}. ${s.trim()} | ＿＿`));
     if (step.see?.length) parts.push(`※ 画面上要出现：${step.see.map((w) => (w instanceof RegExp ? w.source : w)).join('、')}`);
+    for (const [text, way] of scroll) parts.push(`※ 先${way}，才看得到「${text}」`);
     parts.push('※ 小心：＿＿', 'Q ＿＿ | 对方可能会问', 'A ＿＿ | ＿＿');
   }
-  fs.writeFileSync(path.join(out, 'talk-draft.txt'), parts.join('\n') + '\n');
+  const file = path.join(out, 'talk-draft.txt');
+  const text = parts.join('\n') + '\n';
+  if (!fs.existsSync(file) || fs.readFileSync(file, 'utf8') === text) return void fs.writeFileSync(file, text);
+  // 上次的可能已经填过了
+  fs.writeFileSync(path.join(out, 'talk-draft-new.txt'), text);
+  console.log('\n已经有 talk-draft.txt，没有动它，新的写在 talk-draft-new.txt');
 }
 
 (async () => {

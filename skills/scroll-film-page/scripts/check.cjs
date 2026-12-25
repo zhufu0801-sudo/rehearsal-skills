@@ -5,7 +5,7 @@
 // 改到一半想快点看，用 --at 只看几个位置，例如 --at 0,.5,1。交付前不带 --at 完整跑一次。
 // 电脑和手机各滚一遍，拼成一张总图。滚动大片再测慢网、慢手机、窗口变形；三维拆解再测零件有没有跑出屏幕、
 // 标注有没有叠在一起、手机上点和转行不行。两种都测「减少动态效果」和双击打开。有问题时退出码是 1。
-// 三维库放在 <网页文件夹>/node_modules/three 时，不联网也能检查。
+// 用过 parts.cjs 或 bundle.cjs 以后，三维库已经在电脑上，不联网也能检查。
 'use strict';
 const http = require('http');
 const fs = require('fs');
@@ -14,6 +14,7 @@ const os = require('os');
 const { execFileSync } = require('child_process');
 const { pathToFileURL } = require('url');
 const { launch } = require('./browser.cjs');
+const { have, modules } = require('./libs.cjs');
 
 const TYPES = {
   '.html': 'text/html',
@@ -34,6 +35,7 @@ const PHONE = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch:
 
 const args = process.argv.slice(2);
 const k = args.indexOf('--at');
+const quick = k >= 0; // 带了 --at：只滚一遍看总图，别的不测
 const positions = k < 0 ? Array.from({ length: 15 }, (_, i) => i / 14) : args.splice(k, 2)[1].split(',').map(Number);
 const [target, out = 'film-check'] = args;
 const single = /\.html?$/i.test(target || ''); // 打成一个文件的
@@ -75,8 +77,8 @@ const isReady = isFilm ? () => document.querySelector('.film')?.film : () => win
 
 async function open(device, { url = address, slowNet = false } = {}) {
   const context = await browser.newContext(device);
-  const three = path.join(root, 'node_modules', 'three');
-  if (fs.existsSync(three)) {
+  const three = [path.join(root, 'node_modules', 'three'), have('three') && path.join(modules, 'three')].find((p) => p && fs.existsSync(p));
+  if (three) {
     await context.route(/cdn\.jsdelivr\.net\/npm\/three@[^/]+\//, (route) => {
       const file = path.join(
         three,
@@ -184,17 +186,66 @@ const partsProblem = () => {
   return [...off.map((s) => `零件「${s.name}」跑出屏幕`), ...hit];
 };
 
+// 标注的字压在零件上，看不清；标注的线从别的零件上穿过去，里面的零件躲不开，所以线只提醒
+const labelsOverParts = () => {
+  const box = document.querySelector('.labels');
+  if (+getComputedStyle(box).opacity < 0.9 || getComputedStyle(box).display === 'none') return null;
+  const texts = [];
+  const boxes = window.__explode
+    .screen()
+    .map((s) => [s.x[0] * innerWidth, s.x[1] * innerWidth, s.y[0] * innerHeight, s.y[1] * innerHeight]);
+  for (const e of document.querySelectorAll('.label')) {
+    if (e.style.display === 'none') continue;
+    const r = e.getBoundingClientRect();
+    if (!boxes.some((b) => r.left < b[1] && r.right > b[0] && r.top < b[3] && r.bottom > b[2])) continue;
+    const under = {};
+    for (let i = 0; i < 30; i++)
+      for (let j = 1; j < 6; j++) {
+        const part = window.__explode.at(r.left + (r.width * i) / 30, r.top + (r.height * j) / 6);
+        if (part) under[part] = (under[part] || 0) + 1;
+      }
+    for (const [part, n] of Object.entries(under)) if (n > 2) texts.push(`标注「${e.firstChild.textContent}」的字压在零件「${part}」上`);
+  }
+  const lines = [];
+  for (const line of document.querySelectorAll('.labels .leader')) {
+    if (line.style.display === 'none') continue;
+    const [, , bx, by, x, y] = line
+      .getAttribute('d')
+      .match(/-?[\d.]+/g)
+      .map(Number);
+    const count = Math.ceil(Math.hypot(x - bx, y - by) / 12);
+    const over = {};
+    for (let i = 0; i < count; i++) {
+      const part = window.__explode.at(bx + ((x - bx) * i) / count, by + ((y - by) * i) / count);
+      if (part && part !== line.dataset.part) over[part] = (over[part] || 0) + 1;
+    }
+    for (const [part, n] of Object.entries(over)) if (n / count > 0.08) lines.push([`${line.dataset.part} → ${part}`, n / count]);
+  }
+  return { texts, lines };
+};
+
 async function walk(name, label, device, columns, width) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'film-'));
   const { context, page, errors } = await open(device);
   if (isFilm) await allLoaded(page);
   const problems = new Map();
+  let crossed = null;
+  let widest = [-1, 0];
+  console.log(`· ${label}上从头滚到尾，看 ${positions.length} 个位置……`);
   for (const [i, p] of positions.entries()) {
     await scrollTo_(page, p);
+    if (!isFilm) await page.evaluate(() => new Promise((next) => setTimeout(() => next(window.__explode.jump()), 60)));
     await settled(page).catch(() => say(false, `${label} 滚到 ${p.toFixed(2)} 时画面没有跟上`));
     await page.waitForTimeout(150);
     await page.screenshot({ path: `${tmp}/${String(i).padStart(3, '0')}.jpg`, type: 'jpeg', quality: 85 });
-    if (!isFilm) for (const text of await page.evaluate(partsProblem)) problems.set(text, p);
+    if (isFilm) continue;
+    const open = await page.evaluate(() => window.__explode.open);
+    if (open > widest[0]) widest = [open, p];
+    for (const text of await page.evaluate(partsProblem)) problems.set(text, p);
+    const over = await page.evaluate(labelsOverParts);
+    if (!over) continue;
+    crossed ||= over.lines;
+    for (const text of over.texts) problems.set(text, p);
   }
   const rows = Math.ceil(positions.length / columns);
   const sheet = path.join(out, `${name}.jpg`);
@@ -232,10 +283,50 @@ async function walk(name, label, device, columns, width) {
               .slice(0, 6)
               .map(([t, p]) => `${t}（滚到 ${p.toFixed(2)}）`)
               .join('；')
-          : '零件都在屏幕里，标注没有叠在一起'
+          : '零件都在屏幕里，标注没有叠在一起，也没有压在零件上'
       }`,
     );
-  return { context, page, errors };
+  if (crossed?.length) {
+    const worst = crossed.sort((a, b) => b[1] - a[1]).slice(0, 5);
+    console.log(
+      `    标注的线从别的零件上穿过去：${worst.map(([text, share]) => `${text}（${Math.round(share * 100)}% 的线）`).join('、')}。看总图，碍眼就调 side、anchor、at`,
+    );
+  }
+  return { context, page, errors, widest: widest[1] };
+}
+
+// 三维拆解：全拆开时转到侧面，零件还在屏幕里；再往下滚，会转回原来的方向
+async function turnTest(page, label, p) {
+  await scrollTo_(page, p);
+  await page.waitForTimeout(100);
+  await page.evaluate(() => window.__explode.jump());
+  const { width, height } = page.viewportSize();
+  await page.mouse.move(width * 0.7, height * 0.55);
+  await page.mouse.down();
+  const lost = new Set();
+  let most = 0;
+  for (let i = 1; i <= 5; i++) {
+    await page.mouse.move(width * (0.7 - 0.09 * i), height * 0.55);
+    await page.waitForTimeout(150);
+    for (const text of await page.evaluate(partsProblem)) if (/跑出屏幕/.test(text)) lost.add(text);
+    most = Math.max(most, await page.evaluate(() => window.__explode.turned()));
+  }
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+  for (let i = 0; i < 40 && (await page.evaluate(() => window.__explode.turned())) > 3; i++) {
+    await page.mouse.wheel(0, p > 0.9 ? -12 : 12);
+    await page.waitForTimeout(60);
+  }
+  const left = await page.evaluate(() => window.__explode.turned());
+  const bad =
+    most < 10
+      ? '拖了却没有转'
+      : lost.size
+        ? [...lost].slice(0, 3).join('；')
+        : left > 3
+          ? `再滚动时没有转回来，还差 ${left.toFixed(0)} 度`
+          : '';
+  say(!bad, `${label}：拆开后转 ${most.toFixed(0)} 度，${bad || '零件都还在屏幕里，再滚动会转回来'}`);
 }
 
 async function resizeTest(page, errors) {
@@ -343,15 +434,22 @@ async function doubleClick() {
   const pc = await walk('pc', '电脑', PC, 3, 640);
   const left = await pc.page.evaluate(leftovers);
   if (left.length) say(false, `样板里的字还没换：${left.join('、')}`);
-  await resizeTest(pc.page, pc.errors);
+  if (!isFilm && !quick) await turnTest(pc.page, '电脑', pc.widest);
+  if (!quick) await resizeTest(pc.page, pc.errors);
   await pc.context.close();
   const phone = await walk('phone', '手机', PHONE, 8, 240);
-  if (isFilm) await slowPhone(phone.context, phone.page);
-  else await touchTest(phone.page);
+  if (!quick && isFilm) await slowPhone(phone.context, phone.page);
+  if (!quick && !isFilm) {
+    await turnTest(phone.page, '手机', phone.widest);
+    await touchTest(phone.page);
+  }
   await phone.context.close();
-  if (isFilm) await slowNetwork();
-  await calmTest();
-  await doubleClick();
+  if (quick) console.log('· 只看了这几个位置。交付前不带 --at 再完整跑一次');
+  else {
+    if (isFilm) await slowNetwork();
+    await calmTest();
+    await doubleClick();
+  }
 
   await browser.close();
   server.close();

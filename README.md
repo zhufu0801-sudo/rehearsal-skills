@@ -80,6 +80,6 @@ Copy-Item -Recurse rehearsal-skills\skills\* $HOME\.claude\skills\
 
 ## 来源和许可
 
-除了 windows-double-click，每个 skill 都是自己做的一份和 GitHub 上一个互补的 skill 合起来的，借了谁的、借了什么写在各自的 `SKILL.md` 最后和 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
+除了 windows-double-click，每个 skill 都是自己写的，再加进 GitHub 上一个互补的 skill 的长处。借了谁的、借了什么，写在各自的 `SKILL.md` 最后和 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
 
 [MIT](LICENSE)。例子里的公司、人名、型号和数据都是编的。

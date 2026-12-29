@@ -4,6 +4,8 @@
 
 **作ったものを人に見せる前に、Claude に一度通しで確かめてもらうための skill 集です。** skill は、作業の手順（と道具）をまとめたフォルダーです。入れておくと、ふだんの言葉で頼むだけで Claude が手順どおりに進めます。
 
+**ダウンロード**：[8 個まとめて（zip）](https://github.com/zhufu0801-sudo/rehearsal-skills/releases/latest/download/rehearsal-skills-all.zip)。下の表から 1 個ずつでもダウンロードできます。入れ方は「[入れ方](#入れ方)」をご覧ください。
+
 | skill | すること | 役に立つ場面 |
 |---|---|---|
 | [scroll-film-page](skills/scroll-film-page/)<br>[ダウンロード](https://github.com/zhufu0801-sudo/rehearsal-skills/releases/latest/download/scroll-film-page.zip) | スクロールに合わせて映像を動かす、または 3D モデルを部品ごとに分解して見せるページを作る | 機械の中身を、ファイル一つで説明したいとき |

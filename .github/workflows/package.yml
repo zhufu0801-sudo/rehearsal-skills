@@ -1,0 +1,42 @@
+# 每个 skill 打成一个 zip（可以直接传到 claude.ai），再打一个全部的。
+# 每个 PR 都打一次看能不能打成；推 v 开头的标签（例如 v1.0.0）时放进 Releases。
+name: 打包 skill
+
+on:
+  pull_request:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: 打包
+        run: |
+          mkdir out
+          cd skills
+          for d in */; do
+            n=${d%/}
+            head -5 "$n/SKILL.md" | grep -qx "name: $n" || { echo "$n 的 SKILL.md 名字对不上"; exit 1; }
+            zip -qr "../out/$n.zip" "$n"
+          done
+          zip -qr ../out/rehearsal-skills-all.zip .
+          cd ..
+          for f in $(grep -oh 'releases/latest/download/[a-z-]*\.zip' README*.md | sort -u); do
+            test -f "out/${f##*/}" || { echo "README 里的 $f 没有打出来"; exit 1; }
+          done
+          ls -l out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: skills
+          path: out/*.zip
+      - if: startsWith(github.ref, 'refs/tags/')
+        run: gh release create "$GITHUB_REF_NAME" out/*.zip --title "rehearsal-skills $GITHUB_REF_NAME" --notes-file .github/release-notes.md
+        env:
+          GH_TOKEN: ${{ github.token }}

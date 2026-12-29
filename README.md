@@ -6,6 +6,8 @@
 
 skill 就是一个文件夹，里面写着一件事该怎么做，有的还带着工具。装上以后像平常一样说话就行，例如「这个网页上线前帮我检查一下」，Claude 会自己找到对应的那个照着做。
 
+**下载**：[全部 8 个（zip）](https://github.com/zhufu0801-sudo/rehearsal-skills/releases/latest/download/rehearsal-skills-all.zip)，或在下面的表里单独下载某一个。装法见「[怎么装](#怎么装)」。
+
 ![左：能转的三维拆解；中：同一页在手机上；右：网页检查找出来的一部分问题](docs/examples.jpg)
 
 ## 每个做什么，有什么用

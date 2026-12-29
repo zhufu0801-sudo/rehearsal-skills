@@ -6,6 +6,8 @@ Eight skills for Claude. Before you show your work to anyone, Claude clicks thro
 
 A skill is a folder with instructions for one job, sometimes with tools. Once installed, just talk as usual, for example "check this page before I publish it", and Claude picks the right one.
 
+**Download**: [all eight (zip)](https://github.com/zhufu0801-sudo/rehearsal-skills/releases/latest/download/rehearsal-skills-all.zip), or one at a time from the table below. See [Install](#install) for how to install.
+
 ![Left: a 3D model you can turn and take apart. Middle: the same page on a phone. Right: some of the problems the page check found](docs/examples.jpg)
 
 | Skill | What it does | When it helps |

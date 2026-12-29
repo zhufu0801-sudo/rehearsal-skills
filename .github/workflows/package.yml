@@ -1,14 +1,22 @@
 # 每个 skill 打成一个 zip（可以直接传到 claude.ai），再打一个全部的。
-# 每个 PR 都打一次看能不能打成；推 v 开头的标签（例如 v1.0.0）时放进 Releases。
+# 每个 PR 都打一次看能不能打成；推 v 开头的标签，或在 Actions 页面从 main 点 Run workflow 填版本号（例如 v1.0.0）时放进 Releases。
 name: 打包 skill
 
 on:
   pull_request:
   push:
     tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 要发布的版本号，例如 v1.0.0
+        required: true
 
 permissions:
   contents: read
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:
   package:
@@ -36,7 +44,7 @@ jobs:
         with:
           name: skills
           path: out/*.zip
-      - if: startsWith(github.ref, 'refs/tags/')
-        run: gh release create "$GITHUB_REF_NAME" out/*.zip --title "rehearsal-skills $GITHUB_REF_NAME" --notes-file .github/release-notes.md
+      - if: startsWith(github.ref, 'refs/tags/') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+        run: gh release create "$TAG" --target "$GITHUB_SHA" out/*.zip --title "rehearsal-skills $TAG" --notes-file .github/release-notes.md
         env:
           GH_TOKEN: ${{ github.token }}
